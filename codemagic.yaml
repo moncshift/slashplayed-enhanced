@@ -1,0 +1,56 @@
+# Run manually on the enhanced branch. Signing stays on the Windows PC.
+workflows:
+  enhanced-kit:
+    name: Slashplayed Enhanced device kit
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: "27.1"
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+    scripts:
+      - name: Check Xcode and Apple SDKs
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          git rev-parse HEAD
+          xcodebuild -version
+          for sdk in iphoneos xros macosx; do
+            xcrun --sdk "$sdk" --show-sdk-version
+          done
+          if ! xcrun metal -v >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+      - name: Prepare build tools and dependencies
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          export PATH="$HOME/.cargo/bin:$(brew --prefix)/opt/rustup/bin:$PATH"
+          command -v rustup >/dev/null || brew install rustup
+          rustup --version
+          xcodegen --version
+          python3 --version
+          for platform in macos ios xros; do
+            scripts/build-idevice.sh "$platform"
+          done
+          scripts/build-zsign.sh
+          scripts/fetch-font.sh
+      - name: Assemble unsigned device kit
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$(brew --prefix)/opt/rustup/bin:$PATH"
+          stage="$(mktemp -d)"
+          mkdir -p output
+          sh apps/companion/bundle-resources.sh --build "$stage"
+          scripts/release/device-kit.sh "$stage" "$CM_BUILD_DIR/output/slashplayed-device-kit.zip"
+          cd output
+          unzip -tq slashplayed-device-kit.zip
+          unzip -Z1 slashplayed-device-kit.zip > contents.txt
+          grep -q '^kit.json$' contents.txt
+          grep -q '^ios/' contents.txt
+          shasum -a 256 slashplayed-device-kit.zip | tee SHA256SUMS.txt
+    artifacts:
+      - output/slashplayed-device-kit.zip
+      - output/SHA256SUMS.txt
