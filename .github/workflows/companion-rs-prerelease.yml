@@ -103,6 +103,7 @@ jobs:
       release_tag: ${{ needs.kit.outputs.tag }}
 
   publish:
+    if: ${{ false }}
     needs: [kit, companion-rs-build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
